@@ -176,10 +176,12 @@ function hint(a,b){
 /* ---------- Lyd ---------- */
 let AC,mus,sfx,step=0,nextT=0;
 function audio(){
-  if(AC){AC.resume&&AC.resume();return}
-  try{AC=new(window.AudioContext||window.webkitAudioContext)();mus=AC.createGain();sfx=AC.createGain();mus.connect(AC.destination);sfx.connect(AC.destination);vol();nextT=AC.currentTime+.1;setInterval(seq,40)}catch(e){AC=null}
+  if(AC){if(AC.state!='running')AC.resume().catch(()=>{});return}
+  try{AC=new(window.AudioContext||window.webkitAudioContext)();mus=AC.createGain();sfx=AC.createGain();mus.connect(AC.destination);sfx.connect(AC.destination);vol();AC.resume().catch(()=>{});nextT=AC.currentTime+.1;setInterval(seq,40)}catch(e){AC=null}
 }
-const vol=()=>{if(AC){mus.gain.value=S.mus?.32:0;sfx.gain.value=S.sfx?.6:0}};
+// «playback» gjør at iPhone spiller lyd selv om telefonen står på lydløs
+const vol=()=>{try{if(navigator.audioSession)navigator.audioSession.type=S.mus||S.sfx||S.voi?'playback':'ambient'}catch(e){}
+  if(AC){mus.gain.value=S.mus?.32:0;sfx.gain.value=S.sfx?.6:0}};
 function tone(f,t,d,type,g,out,f2){const o=AC.createOscillator(),v=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);v.gain.setValueAtTime(g,t);v.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(v).connect(out);o.start(t);o.stop(t+d+.02)}
 let nb;function noise(t,d,g,out,hp){if(!nb){nb=AC.createBuffer(1,AC.sampleRate/2,AC.sampleRate);const a=nb.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=R()*2-1}const s=AC.createBufferSource(),v=AC.createGain(),f=AC.createBiquadFilter();s.buffer=nb;f.type='highpass';f.frequency.value=hp;v.gain.setValueAtTime(g,t);v.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f).connect(v).connect(out);s.start(t);s.stop(t+d)}
 const nt=n=>440*2**((n-69)/12),CH=[[45,60,64,69],[41,60,65,69],[48,60,64,67],[43,59,62,67]],ARP=[1,3,2,3,1,2,3,2,1,3,2,3,3,2,1,2];
@@ -207,7 +209,12 @@ const fx=n=>{if(!AC||!S.sfx)return;const t=AC.currentTime;
    bad(){tone(220,t,.5,'sawtooth',.35,sfx,45);noise(t,.35,.5,sfx,300)},
    land(){tone(120,t,.14,'sine',.8,sfx,45)},turbo(){tone(200,t,.35,'sawtooth',.2,sfx,1100)},
    life(){[784,988,1175,1568].forEach((f,i)=>tone(f,t+i*.08,.2,'triangle',.4,sfx))}})[n]()};
-function say(s){if(!S.voi)return;try{const y=window.speechSynthesis;if(!y)return;const v=y.getVoices().find(v=>/^(nb|no|nn)/i.test(v.lang));if(!v)return;y.cancel();const u=new SpeechSynthesisUtterance(s);u.lang='nb-NO';u.voice=v;u.rate=1.25;y.speak(u)}catch(e){}}
+function say(s){if(!S.voi)return;try{const y=window.speechSynthesis;if(!y)return;const vs=y.getVoices(),v=vs.find(v=>/^(nb|no|nn)/i.test(v.lang));if(vs.length&&!v)return;if(y.speaking||y.pending)y.cancel();const u=new SpeechSynthesisUtterance(s);u.lang='nb-NO';if(v)u.voice=v;u.rate=1.25;y.speak(u)}catch(e){}}
+
+// iPhone låser opp lyd og stemme bare ved et trykk, og kan stoppe lyden igjen etter et avbrudd
+let primed=false;
+function unlock(){audio();if(!primed&&S.voi)try{speechSynthesis.getVoices();const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);primed=true}catch(e){}}
+for(const n of['touchend','click','keydown'])addEventListener(n,unlock,true);
 
 /* ---------- 3D-verktøy ---------- */
 const rnd=new T.WebGLRenderer({canvas:$('c'),antialias:true,powerPreference:'high-performance'});
@@ -460,7 +467,7 @@ function menu(){
 const turn=d=>{view=(view+d+WHO.length)%WHO.length;wear(view);if(S.own.includes(view)){S.who=view;save()}menu()};
 $('pv').onclick=()=>turn(-1);$('nx').onclick=()=>turn(1);
 $('go').onclick=()=>{if(!S.own.includes(view)){if(S.coins>=WHO[view].c){S.coins-=WHO[view].c;S.own.push(view);S.who=view;save();audio();fx('life');burst(0,2,0,40);menu();return}view=S.who;wear(view)}start()};
-function togs(){for(const id of['tg','tg2']){$(id).innerHTML=[['mus','Musikk'],['sfx','Effekter'],['voi','Stemme']].map(([k,n])=>`<button data-k="${k}" aria-pressed="${S[k]}">${n}</button>`).join('');[...$(id).children].forEach(b=>b.onclick=()=>{S[b.dataset.k]=!S[b.dataset.k];save();audio();vol();togs()})}}
+function togs(){for(const id of['tg','tg2']){$(id).innerHTML=[['mus','Musikk'],['sfx','Effekter'],['voi','Stemme']].map(([k,n])=>`<button data-k="${k}" aria-pressed="${S[k]}">${n}</button>`).join('');[...$(id).children].forEach(b=>b.onclick=()=>{S[b.dataset.k]=!S[b.dataset.k];save();audio();vol();togs();if(S[b.dataset.k]){if(b.dataset.k=='voi')say('6 ganger 7 er 42');if(b.dataset.k=='sfx')fx('life')}})}}
 $('bs').onclick=()=>{togs();$('snd').hidden=false};$('sc').onclick=()=>$('snd').hidden=true;
 $('bg').onclick=()=>{let h='<span class="h">×</span>',g=0;for(let i=1;i<=10;i++)h+=`<span class="h">${i}</span>`;for(let a=1;a<=10;a++){h+=`<span class="h">${a}</span>`;for(let b=1;b<=10;b++){const s=S.st[fk(a,b)]||0;if(s>2)g++;h+=`<span class="${s>2?'g':s?'m':''}">${a*b}</span>`}}$('grid').innerHTML=h;$('gt').textContent=`${g} av 100 sitter`;$('tbl').hidden=false};$('gc').onclick=()=>$('tbl').hidden=true;
 $('pz').onclick=()=>pause(true);$('rs').onclick=()=>pause(false);$('qt').onclick=()=>{$('pause').hidden=true;over()};
