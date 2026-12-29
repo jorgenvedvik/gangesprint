@@ -116,7 +116,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display
   </div>
 </div>
 <div class="ov" id="pause" hidden><div class="card"><h2>Pause</h2><div class="tog" id="tg"></div><button class="big" id="rs">Fortsett</button><button class="sec" id="qt">Avslutt løpet</button></div></div>
-<div class="ov" id="snd" hidden><div class="card"><h2>Lyd</h2><div class="tog" id="tg2"></div><p>Stemmen leser opp hele stykket når du hopper, så det setter seg.</p><button class="big" id="sc">Ferdig</button></div></div>
+<div class="ov" id="snd" hidden><div class="card"><h2>Lyd</h2><div class="tog" id="tg2"></div><p>Stemmen leser opp hele stykket når du hopper. På iPhone kan den stoppe musikken.</p><button class="big" id="sc">Ferdig</button></div></div>
 <div class="ov" id="tbl" hidden><div class="card"><h2>Min gangetabell</h2><p id="gt"></p><div id="grid"></div><p>Gult er på vei. Grønt sitter: riktig tre ganger på rad uten fasit.</p><button class="big" id="gc">Lukk</button></div></div>
 <div class="ov" id="over" hidden><div class="card"><h2 id="oh"></h2><p id="ob"></p><div class="sum" id="os"></div><p id="mt"></p><div id="miss"></div><button class="big" id="ag">Løp igjen</button><button class="sec" id="up"></button><button class="sec" id="mn">Til menyen</button></div></div>
 <div id="load">Laster banen …</div>
@@ -131,8 +131,9 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 /* ---------- Lagring ---------- */
 const KEY='gangesprint1';
-let S={coins:0,best:[0,0,0],lv:0,tabs:[],who:0,own:[0],st:{},mus:true,sfx:true,voi:true,seen:0};
+let S={coins:0,best:[0,0,0],lv:0,tabs:[],who:0,own:[0],st:{},mus:true,sfx:true,voi:false,seen:0};
 try{S={...S,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
+if(!S.v2){S.voi=false;S.v2=1} // opplesingen kan stoppe lyden på iPhone, så den er av til man slår den på
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 /* ---------- Matte ---------- */
@@ -175,9 +176,17 @@ function hint(a,b){
 
 /* ---------- Lyd ---------- */
 let AC,mus,sfx,step=0,nextT=0;
+let tried=0,seenT=-1,seenAt=0;
+function build(){
+  try{if(AC){AC.onstatechange=null;AC.close().catch(()=>{})}}catch(e){}
+  try{AC=new(window.AudioContext||window.webkitAudioContext)();mus=AC.createGain();sfx=AC.createGain();mus.connect(AC.destination);sfx.connect(AC.destination);nb=null;tried=0;seenT=-1;vol();AC.onstatechange=()=>{if(AC.state!='running'&&!document.hidden)AC.resume().catch(()=>{})};AC.resume().catch(()=>{});nextT=AC.currentTime+.05}catch(e){AC=null}
+}
+// Kalles ved hvert trykk og sveip. Har lyden stoppet eller frosset, lages den på nytt.
 function audio(){
-  if(AC){if(AC.state!='running')AC.resume().catch(()=>{});return}
-  try{AC=new(window.AudioContext||window.webkitAudioContext)();mus=AC.createGain();sfx=AC.createGain();mus.connect(AC.destination);sfx.connect(AC.destination);vol();AC.resume().catch(()=>{});nextT=AC.currentTime+.1;setInterval(seq,40)}catch(e){AC=null}
+  if(!AC){build();if(!audio.on){audio.on=1;setInterval(seq,40)}return}
+  const n=performance.now();
+  if(AC.state!='running'){if(tried&&n-tried>400)return build();if(!tried)tried=n;AC.resume().catch(()=>{});return}
+  tried=0;if(n-seenAt>500){if(AC.currentTime===seenT)return build();seenT=AC.currentTime;seenAt=n}
 }
 // «playback» gjør at iPhone spiller lyd selv om telefonen står på lydløs
 const vol=()=>{try{if(navigator.audioSession)navigator.audioSession.type=S.mus||S.sfx||S.voi?'playback':'ambient'}catch(e){}
@@ -209,7 +218,7 @@ const fx=n=>{if(!AC||!S.sfx)return;const t=AC.currentTime;
    bad(){tone(220,t,.5,'sawtooth',.35,sfx,45);noise(t,.35,.5,sfx,300)},
    land(){tone(120,t,.14,'sine',.8,sfx,45)},turbo(){tone(200,t,.35,'sawtooth',.2,sfx,1100)},
    life(){[784,988,1175,1568].forEach((f,i)=>tone(f,t+i*.08,.2,'triangle',.4,sfx))}})[n]()};
-function say(s){if(!S.voi)return;try{const y=window.speechSynthesis;if(!y)return;const vs=y.getVoices(),v=vs.find(v=>/^(nb|no|nn)/i.test(v.lang));if(vs.length&&!v)return;if(y.speaking||y.pending)y.cancel();const u=new SpeechSynthesisUtterance(s);u.lang='nb-NO';if(v)u.voice=v;u.rate=1.25;y.speak(u)}catch(e){}}
+function say(s){if(!S.voi)return;try{const y=window.speechSynthesis;if(!y)return;const vs=y.getVoices(),v=vs.find(v=>/^(nb|no|nn)/i.test(v.lang));if(vs.length&&!v)return;if(y.speaking||y.pending)y.cancel();const u=new SpeechSynthesisUtterance(s);u.lang='nb-NO';if(v)u.voice=v;u.rate=1.25;u.onend=u.onerror=()=>audio();y.speak(u)}catch(e){}}
 
 // iPhone låser opp lyd og stemme bare ved et trykk, og kan stoppe lyden igjen etter et avbrudd
 let primed=false;
@@ -472,7 +481,7 @@ $('bs').onclick=()=>{togs();$('snd').hidden=false};$('sc').onclick=()=>$('snd').
 $('bg').onclick=()=>{let h='<span class="h">×</span>',g=0;for(let i=1;i<=10;i++)h+=`<span class="h">${i}</span>`;for(let a=1;a<=10;a++){h+=`<span class="h">${a}</span>`;for(let b=1;b<=10;b++){const s=S.st[fk(a,b)]||0;if(s>2)g++;h+=`<span class="${s>2?'g':s?'m':''}">${a*b}</span>`}}$('grid').innerHTML=h;$('gt').textContent=`${g} av 100 sitter`;$('tbl').hidden=false};$('gc').onclick=()=>$('tbl').hidden=true;
 $('pz').onclick=()=>pause(true);$('rs').onclick=()=>pause(false);$('qt').onclick=()=>{$('pause').hidden=true;over()};
 $('ag').onclick=start;$('mn').onclick=toMenu;$('up').onclick=()=>{S.lv++;save();start()};
-document.addEventListener('visibilitychange',()=>{if(document.hidden){pause(true);AC&&AC.suspend()}else AC&&AC.resume()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pause(true);AC&&AC.suspend().catch(()=>{})}else{seenT=-1;tried=0;AC&&AC.resume().catch(()=>{})}});
 addEventListener('keydown',e=>{
   if((e.key=='Escape'||e.key=='p')&&(G.st=='play'||G.st=='pause'))return pause(G.st=='play');
   if(G.st!='play'||e.repeat)return;
